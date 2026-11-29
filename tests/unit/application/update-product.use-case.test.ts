@@ -10,6 +10,7 @@ import type { CategoryRepository } from "../../../src/domain/repositories/catego
 
 import { Product } from "../../../src/domain/entities/product.entity.js";
 import { Category } from "../../../src/domain/entities/category.entity.js";
+import { MockCacheService } from "../../helpers/mock-cache.service.js";
 
 describe("UpdateProductUseCase", () => {
   const productId = 1;
@@ -61,9 +62,12 @@ describe("UpdateProductUseCase", () => {
       price: 69999,
     };
 
+    const cacheService = new MockCacheService();
+
     const useCase = new UpdateProductUseCase(
       productRepository,
       categoryRepository,
+      cacheService,
     );
 
     await useCase.execute(productId, updateData);
@@ -80,10 +84,12 @@ describe("UpdateProductUseCase", () => {
     const categoryRepository = createCategoryRepositoryMock();
 
     vi.mocked(productRepository.findById).mockResolvedValue(null);
+    const cacheService = new MockCacheService();
 
     const useCase = new UpdateProductUseCase(
       productRepository,
       categoryRepository,
+      cacheService,
     );
 
     await expect(
@@ -110,9 +116,12 @@ describe("UpdateProductUseCase", () => {
       }),
     );
 
+    const cacheService = new MockCacheService();
+
     const useCase = new UpdateProductUseCase(
       productRepository,
       categoryRepository,
+      cacheService,
     );
 
     await expect(
@@ -126,9 +135,12 @@ describe("UpdateProductUseCase", () => {
     const productRepository = createProductRepositoryMock();
     const categoryRepository = createCategoryRepositoryMock();
 
+    const cacheService = new MockCacheService();
+
     const useCase = new UpdateProductUseCase(
       productRepository,
       categoryRepository,
+      cacheService,
     );
 
     await useCase.execute(productId, {
@@ -146,9 +158,12 @@ describe("UpdateProductUseCase", () => {
 
     vi.mocked(categoryRepository.findById).mockResolvedValue(null);
 
+    const cacheService = new MockCacheService();
+
     const useCase = new UpdateProductUseCase(
       productRepository,
       categoryRepository,
+      cacheService,
     );
 
     await expect(

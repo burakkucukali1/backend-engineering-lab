@@ -4,6 +4,7 @@ import { GetProductsUseCase } from "../../../src/application/use-cases/product/g
 
 import type { ProductRepository } from "../../../src/domain/repositories/product.repository.js";
 import { Product } from "../../../src/domain/entities/product.entity.js";
+import { MockCacheService } from "../../helpers/mock-cache.service.js";
 
 describe("GetProductsUseCase", () => {
   const products = [
@@ -41,8 +42,9 @@ describe("GetProductsUseCase", () => {
   it("should return products with pagination information", async () => {
     const productRepository = createProductRepositoryMock();
 
-    const useCase = new GetProductsUseCase(productRepository);
+    const cacheService = new MockCacheService();
 
+    const useCase = new GetProductsUseCase(productRepository, cacheService);
     const result = await useCase.execute(2, 10);
 
     expect(result.data).toEqual(products);
@@ -60,9 +62,9 @@ describe("GetProductsUseCase", () => {
 
   it("should use default pagination values when no arguments are provided", async () => {
     const productRepository = createProductRepositoryMock();
+    const cacheService = new MockCacheService();
 
-    const useCase = new GetProductsUseCase(productRepository);
-
+    const useCase = new GetProductsUseCase(productRepository, cacheService);
     const result = await useCase.execute();
 
     expect(productRepository.findAll).toHaveBeenCalledWith(0, 10);
@@ -81,8 +83,9 @@ describe("GetProductsUseCase", () => {
     vi.mocked(productRepository.findAll).mockResolvedValue([]);
     vi.mocked(productRepository.count).mockResolvedValue(0);
 
-    const useCase = new GetProductsUseCase(productRepository);
+    const cacheService = new MockCacheService();
 
+    const useCase = new GetProductsUseCase(productRepository, cacheService);
     const result = await useCase.execute(1, 10);
 
     expect(result.data).toEqual([]);

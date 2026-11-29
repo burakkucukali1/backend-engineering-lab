@@ -5,6 +5,7 @@ import { ProductNotFoundError } from "../../../src/application/errors/product-no
 
 import type { ProductRepository } from "../../../src/domain/repositories/product.repository.js";
 import { Product } from "../../../src/domain/entities/product.entity.js";
+import { MockCacheService } from "../../helpers/mock-cache.service.js";
 
 describe("GetProductByIdUseCase", () => {
   const productId = 1;
@@ -32,8 +33,9 @@ describe("GetProductByIdUseCase", () => {
   it("should return a product when it exists", async () => {
     const productRepository = createProductRepositoryMock();
 
-    const useCase = new GetProductByIdUseCase(productRepository);
+    const cacheService = new MockCacheService();
 
+    const useCase = new GetProductByIdUseCase(productRepository, cacheService);
     const result = await useCase.execute(productId);
 
     expect(result).toBe(existingProduct);
@@ -46,8 +48,9 @@ describe("GetProductByIdUseCase", () => {
 
     vi.mocked(productRepository.findById).mockResolvedValue(null);
 
-    const useCase = new GetProductByIdUseCase(productRepository);
+    const cacheService = new MockCacheService();
 
+    const useCase = new GetProductByIdUseCase(productRepository, cacheService);
     await expect(useCase.execute(productId)).rejects.toThrow(
       ProductNotFoundError,
     );

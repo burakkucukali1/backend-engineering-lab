@@ -33,12 +33,16 @@ import { UpdateProductUseCase } from "./application/use-cases/product/update-pro
 import { AddItemToCartUseCase } from "./application/use-cases/cart/add-item-to-cart.use-case.js";
 import { GetCartUseCase } from "./application/use-cases/cart/get-cart.use-case.js";
 import { RemoveCartItemUseCase } from "./application/use-cases/cart/remove-cart-item.use-case.js";
-import { CheckoutUseCase } from "./application/use-cases/order/checkout.use-case.js";
-import { UpdateOrderStatusUseCase } from "./application/use-cases/order/update-order-status.use-case.js";
 
 // Order Use Cases
+import { CheckoutUseCase } from "./application/use-cases/order/checkout.use-case.js";
+import { UpdateOrderStatusUseCase } from "./application/use-cases/order/update-order-status.use-case.js";
 import { GetMyOrdersUseCase } from "./application/use-cases/order/get-my-orders.use-case.js";
 import { GetOrderByIdUseCase } from "./application/use-cases/order/get-order-by-id.use-case.js";
+
+// Cache
+import type { CacheService } from "./application/cache/cache.service.js";
+import { RedisCacheService } from "./infrastructure/cache/redis-cache.service.js";
 
 // Security
 import { Argon2PasswordHasher } from "./infrastructure/security/argon2-password-hasher.js";
@@ -63,7 +67,9 @@ import { createProductRoutes } from "./presentation/routes/product.routes.js";
 import { createCartRoutes } from "./presentation/routes/cart.routes.js";
 import { createOrderRoutes } from "./presentation/routes/order.routes.js";
 
-export function createContainer() {
+export function createContainer(
+  cacheService: CacheService = new RedisCacheService(),
+) {
   // Repositories
   const userRepository = new PrismaUserRepository(prisma);
   const categoryRepository = new PrismaCategoryRepository();
@@ -83,6 +89,7 @@ export function createContainer() {
 
   // Auth Use Cases
   const registerUseCase = new RegisterUseCase(userRepository, passwordHasher);
+
   const loginUseCase = new LoginUseCase(
     userRepository,
     passwordHasher,
@@ -100,11 +107,21 @@ export function createContainer() {
     productRepository,
     categoryRepository,
   );
-  const getProductByIdUseCase = new GetProductByIdUseCase(productRepository);
-  const getProductsUseCase = new GetProductsUseCase(productRepository);
+
+  const getProductByIdUseCase = new GetProductByIdUseCase(
+    productRepository,
+    cacheService,
+  );
+
+  const getProductsUseCase = new GetProductsUseCase(
+    productRepository,
+    cacheService,
+  );
+
   const updateProductUseCase = new UpdateProductUseCase(
     productRepository,
     categoryRepository,
+    cacheService,
   );
 
   // Cart Use Cases
@@ -112,48 +129,57 @@ export function createContainer() {
     cartRepository,
     productRepository,
   );
+
   const getCartUseCase = new GetCartUseCase(cartRepository);
   const removeCartItemUseCase = new RemoveCartItemUseCase(cartRepository);
 
   // Order Use Cases
   const checkoutUseCase = new CheckoutUseCase(orderRepository);
+
   const updateOrderStatusUseCase = new UpdateOrderStatusUseCase(
     orderRepository,
   );
+
   const getMyOrdersUseCase = new GetMyOrdersUseCase(orderRepository);
   const getOrderByIdUseCase = new GetOrderByIdUseCase(orderRepository);
 
   // Controllers
   const adminController = new AdminController();
+
   const orderController = new OrderController(
     checkoutUseCase,
     getMyOrdersUseCase,
     getOrderByIdUseCase,
     updateOrderStatusUseCase,
   );
+
   const authController = new AuthController(
     registerUseCase,
     loginUseCase,
     getUserByIdUseCase,
   );
+
   const userController = new UserController(
     createUserUseCase,
     getUserByIdUseCase,
     getUsersUseCase,
     updateUserUseCase,
   );
+
   const categoryController = new CategoryController(
     createCategoryUseCase,
     getCategoryByIdUseCase,
     getCategoriesUseCase,
     updateCategoryUseCase,
   );
+
   const productController = new ProductController(
     createProductUseCase,
     getProductByIdUseCase,
     getProductsUseCase,
     updateProductUseCase,
   );
+
   const cartController = new CartController(
     addItemToCartUseCase,
     getCartUseCase,
@@ -167,14 +193,17 @@ export function createContainer() {
   const userRoutes = createUserRoutes(userController);
   const authRoutes = createAuthRoutes(authController, authMiddleware);
   const adminRoutes = createAdminRoutes(adminController, authMiddleware);
+
   const categoryRoutes = createCategoryRoutes(
     categoryController,
     authMiddleware,
   );
-  const productRoutes = createProductRoutes(productController, authMiddleware);
-  const cartRoutes = createCartRoutes(cartController, authMiddleware);
 
+  const productRoutes = createProductRoutes(productController, authMiddleware);
+
+  const cartRoutes = createCartRoutes(cartController, authMiddleware);
   const orderRoutes = createOrderRoutes(orderController, authMiddleware);
+
   return {
     userRoutes,
     authRoutes,

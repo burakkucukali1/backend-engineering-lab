@@ -3,6 +3,8 @@ import type {
   UpdateProductData,
 } from "../../../domain/repositories/product.repository.js";
 import type { CategoryRepository } from "../../../domain/repositories/category.repository.js";
+import type { CacheService } from "../../cache/cache.service.js";
+
 import { ProductNotFoundError } from "../../errors/product-not-found.error.js";
 import { ProductAlreadyExistsError } from "../../errors/product-already-exists.error.js";
 import { CategoryNotFoundError } from "../../errors/category-not-found.error.js";
@@ -11,6 +13,7 @@ export class UpdateProductUseCase {
   constructor(
     private readonly productRepository: ProductRepository,
     private readonly categoryRepository: CategoryRepository,
+    private readonly cacheService: CacheService,
   ) {}
 
   async execute(id: number, data: UpdateProductData) {
@@ -36,6 +39,13 @@ export class UpdateProductUseCase {
       }
     }
 
-    return this.productRepository.update(id, data);
+    const updatedProduct = await this.productRepository.update(id, data);
+
+    await Promise.all([
+      this.cacheService.delete(`products:detail:${id}`),
+      this.cacheService.deleteByPattern("products:list:*"),
+    ]);
+
+    return updatedProduct;
   }
 }
