@@ -1,4 +1,5 @@
 import "dotenv/config";
+
 import { Worker } from "bullmq";
 import type { SendEmailJob } from "../application/jobs/email/email-job.types.js";
 import { EMAIL_QUEUE_NAME } from "../infrastructure/queue/email.queue.js";
@@ -12,13 +13,15 @@ import {
   connectRedis,
   disconnectRedis,
 } from "../infrastructure/cache/redis.client.js";
+import { logger } from "../infrastructure/logging/logger.js";
 
 let worker: Worker<SendEmailJob> | undefined;
 let isShuttingDown = false;
 
 async function startWorker(): Promise<void> {
-  // Worker sürecinin kendi node-redis bağlantısını aç.
   await connectRedis();
+
+  logger.info("Email worker Redis connection established");
 
   worker = new Worker<SendEmailJob>(
     EMAIL_QUEUE_NAME,
@@ -30,32 +33,56 @@ async function startWorker(): Promise<void> {
       const lock = await acquireJobLock(job.id);
 
       if (lock.status === "already-processed") {
-        console.log(`Job ${job.id} already processed. Skipping.`);
+        logger.info(
+          {
+            jobId: job.id,
+            event: "job_skipped",
+            reason: "already_processed",
+          },
+          "Job already processed. Skipping",
+        );
+
         return { success: true, skipped: true };
       }
 
       if (lock.status === "locked") {
+        logger.warn(
+          {
+            jobId: job.id,
+            event: "job_locked",
+          },
+          "Job is currently locked by another worker",
+        );
+
         throw new Error(`Job ${job.id} is currently locked by another worker`);
       }
 
       try {
-        console.log(`Processing job ${job.id}`);
+        logger.info(
+          {
+            jobId: job.id,
+            userId: job.data.userId,
+            event: "job_started",
+            attempt: job.attemptsMade + 1,
+          },
+          "Email job processing started",
+        );
 
-        const { userId, email, subject, body } = job.data;
+        const { userId } = job.data;
 
-        console.log("Email details:", {
-          userId,
-          email,
-          subject,
-          body,
-        });
-
+        // Simulated email provider operation.
         await new Promise((resolve) => setTimeout(resolve, 2000));
 
-        // Gerçek uygulamada burada e-posta sağlayıcısı çağrılır.
         await markJobAsProcessed(job.id, lock.token);
 
-        console.log(`Job ${job.id} processed successfully`);
+        logger.info(
+          {
+            jobId: job.id,
+            userId,
+            event: "job_processed",
+          },
+          "Email job processed successfully",
+        );
 
         return {
           success: true,
@@ -63,7 +90,19 @@ async function startWorker(): Promise<void> {
           skipped: false,
         };
       } catch (error) {
-        await releaseJobLock(job.id, lock.token);
+        try {
+          await releaseJobLock(job.id, lock.token);
+        } catch (releaseError) {
+          logger.error(
+            {
+              err: releaseError,
+              jobId: job.id,
+              event: "job_lock_release_failed",
+            },
+            "Failed to release job lock",
+          );
+        }
+
         throw error;
       }
     },
@@ -73,26 +112,59 @@ async function startWorker(): Promise<void> {
     },
   );
 
-  worker.on("completed", (job) => {
-    console.log(`Job ${job.id} completed`);
+  worker.on("completed", (job, result) => {
+    logger.info(
+      {
+        jobId: job.id,
+        event: "job_completed",
+        result,
+      },
+      "Email job completed",
+    );
   });
 
   worker.on("failed", (job, error) => {
-    console.error(`Job ${job?.id} failed:`, error.message);
+    logger.error(
+      {
+        err: error,
+        jobId: job?.id,
+        attemptsMade: job?.attemptsMade,
+        event: "job_failed",
+      },
+      "Email job failed",
+    );
   });
 
   worker.on("error", (error) => {
-    console.error("Worker error:", error);
+    logger.error(
+      {
+        err: error,
+        event: "worker_error",
+      },
+      "Email worker error",
+    );
   });
 
-  console.log("Email worker is running with concurrency: 3");
+  logger.info(
+    {
+      concurrency: 3,
+      queue: EMAIL_QUEUE_NAME,
+      event: "worker_started",
+    },
+    "Email worker is running",
+  );
 }
 
 async function shutdown(): Promise<void> {
   if (isShuttingDown) return;
   isShuttingDown = true;
 
-  console.log("Shutting down email worker...");
+  logger.info(
+    {
+      event: "worker_shutdown_started",
+    },
+    "Shutting down email worker",
+  );
 
   try {
     if (worker) {
@@ -101,10 +173,23 @@ async function shutdown(): Promise<void> {
 
     await disconnectRedis();
 
-    console.log("Email worker stopped");
+    logger.info(
+      {
+        event: "worker_shutdown_completed",
+      },
+      "Email worker stopped",
+    );
+
     process.exitCode = 0;
   } catch (error) {
-    console.error("Worker shutdown error:", error);
+    logger.error(
+      {
+        err: error,
+        event: "worker_shutdown_failed",
+      },
+      "Email worker shutdown failed",
+    );
+
     process.exitCode = 1;
   }
 }
@@ -113,12 +198,24 @@ process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
 
 startWorker().catch(async (error: unknown) => {
-  console.error("Failed to start email worker:", error);
+  logger.fatal(
+    {
+      err: error,
+      event: "worker_startup_failed",
+    },
+    "Failed to start email worker",
+  );
 
   try {
     await disconnectRedis();
   } catch (disconnectError) {
-    console.error("Redis disconnect error:", disconnectError);
+    logger.error(
+      {
+        err: disconnectError,
+        event: "redis_disconnect_failed",
+      },
+      "Redis disconnect failed during startup cleanup",
+    );
   }
 
   process.exitCode = 1;
